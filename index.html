@@ -7,7 +7,7 @@ input[type=number]{width:72px}#g{height:46vh}#r{height:30vh}#d,details{padding:8
 #u{display:none;background:#f5b700;color:#000;padding:12px;font-weight:600}td,th{border:1px solid #434651;padding:4px 8px}table{border-collapse:collapse;margin-top:6px}
 </style></head><body>
 <div id="u"></div>
-<div class="bar"><input id="sym" value="BTCUSDT" aria-label="Coin" style="width:110px"><select id="tf"><option>1m</option><option>5m</option><option selected>15m</option><option>1h</option><option>4h</option></select></div>
+<div class="bar"><input id="sym" value="BTCUSDT" aria-label="Coin" style="width:110px"><select id="tf"><option>1m</option><option>5m</option><option selected>15m</option><option>1h</option><option>4h</option></select><select id="mod"><option value="v">V5 indikatörü</option><option value="k">Kırılım (sanal takip)</option></select></div>
 <div id="d">Veri alınıyor…</div><div id="g"></div><div id="r"></div><div id="tb" style="padding:8px"></div>
 <details><summary>İndikatör ayarları</summary><div id="ay"></div><button id="sifir">Varsayılana dön</button></details>
 <details><summary>Geçmiş test (tarih aralığı)</summary><label>Başlangıç <input id="bas" type="date"></label><label>Bitiş <input id="bit" type="date"></label><button id="test">Testi çalıştır</button><div id="ts"></div></details>
@@ -24,7 +24,7 @@ const AY=[['Görünüm',[['mumAc','HAB RSI mumları',true],['haAc','Heikin Ashi 
 ['WaveTrend',[['n1','Kanal',10],['n2','Ortalama',21],['n3','Sinyal',4],['wtBolge','Dip/tepe bölgesi',45],['wtGuclu','Güçlü bölge',53]]],
 ['BBPCT',[['bbLen','Periyot',20],['bbMult','Sapma çarpanı',2]]],
 ['Test',[['buy','İşlem USDT',200],['fee','Komisyon %',0.1]]]];
-const P=AY.flatMap(g=>g[1]),EK=['sym','tf','sa','ha','list'];
+const P=AY.flatMap(g=>g[1]),EK=['mod','sym','tf','sa','ha','list'];
 $('ay').innerHTML=AY.map(([b,l])=>`<h4>${b}</h4>`+l.map(([i,ad,v])=>typeof v=='boolean'?`<label><input id="${i}" type="checkbox" ${v?'checked':''}> ${ad}</label>`:`<label>${ad} <input id="${i}" type="number" step="any" value="${v}"></label>`).join('')).join('');
 let A=[],seen={};const tur=i=>$(i).type=='checkbox'?'checked':'value',IDS=[...EK,...P.map(p=>p[0])];
 try{const s=JSON.parse(localStorage.getItem('v5')||'{}');IDS.forEach(i=>{if(i in s)$(i)[tur(i)]=s[i]});A=s.A||[];seen=s.seen||{}}catch(e){}
@@ -58,8 +58,22 @@ function analiz(d,q,canli){
   if(kapali){ah=hazA;sh=hazS;if(al){ah=false;la=i}if(sat){sh=false;ls=i}}
  }
  return{c,sig,wt1,wt2,mum,M,H}}
-const gor=(q,m)=>[q.dusukG,q.ortaG,q.gucluG][m.g-1],ad=y=>y>0?'AL':'SAT',SV=['','Düşük','Orta','Yüksek'],f=x=>+x.toPrecision(6),T=t=>t/1000-new Date().getTimezoneOffset()*60;
-function tablo(d,a,q,t0){const S={};let n=0,net=0;
+function kirilim(d,a,canli){
+ const M=[],H=[],Tr=[];let poz=null,e=d[0].c,atr=d[0].h-d[0].l;
+ for(let i=1;i<d.length;i++){const x=d[i],pc=d[i-1].c;e+=(x.c-e)*2/201;atr+=(Math.max(x.h-x.l,Math.abs(x.h-pc),Math.abs(x.l-pc))-atr)/14;
+  if(i<200)continue;const kapali=!(canli&&i==d.length-1&&x.end>Date.now());
+  if(poz){const y=poz.y;let px=null;if(y>0?x.l<=poz.sl:x.h>=poz.sl)px=poz.sl;else if(y>0?x.h>=poz.tp:x.l<=poz.tp)px=poz.tp;else if(kapali&&i-poz.i>=48)px=x.c;
+   if(px!==null){Tr.push({t:d[poz.i].t,y,r:y*(px-poz.e)/poz.e});poz=null}}
+  if(poz)continue;let hi=-1e18,lo=1e18,v=0;for(let j=i-100;j<i;j++){hi=Math.max(hi,d[j].h);lo=Math.min(lo,d[j].l)}for(let j=i-49;j<=i;j++)v+=d[j].v/50;
+  const up=x.c>e,y=x.v>1.5*v?(x.c>hi&&up?1:x.c<lo&&!up?-1:0):0;
+  if(y){M.push({i,y,g:2,kapali,k:1});if(kapali)poz={y,i,e:x.c,sl:x.c-y*1.5*atr,tp:x.c+y*3*atr}}
+  else if(up&&x.c>hi-0.3*atr&&x.c<=hi)H.push({i,y:1});else if(!up&&x.c<lo+0.3*atr&&x.c>=lo)H.push({i,y:-1})}
+ return{...a,M,H,Tr,poz}}
+const kmi=()=>$('mod').value=='k',hesap=(d,q,c)=>{const a=analiz(d,q,c);return kmi()?kirilim(d,a,c):a};
+const gor=(q,m)=>m.k||[q.dusukG,q.ortaG,q.gucluG][m.g-1],ad=y=>y>0?'AL':'SAT',SV=['','Düşük','Orta','Yüksek'],f=x=>+x.toPrecision(6),T=t=>t/1000-new Date().getTimezoneOffset()*60;
+function tablo(d,a,q,t0){
+ if(a.Tr){const R=a.Tr.filter(x=>x.t>=t0).map(x=>x.r-q.fee/100),w=R.filter(r=>r>0).length;let t=0,pk=0,dd=0;R.forEach(r=>{t+=r*q.buy;pk=Math.max(pk,t);dd=Math.max(dd,pk-t)});
+  return`<p>Kırılım: ${R.length} işlem, ${w} kazanç, başarı %${R.length?Math.round(100*w/R.length):0}<br>Komisyon dahil net <b>${t.toFixed(2)} USDT</b>, en büyük düşüş ${dd.toFixed(2)} USDT</p>`}const S={};let n=0,net=0;
  for(const m of a.M){const j=m.i+q.ileri;if(!m.kapali||d[m.i].t<t0||j>=d.length||d[j].end>Date.now())continue;const r=m.y*(d[j].c-d[m.i].c)/d[m.i].c,k=m.g+'_'+m.y;S[k]=S[k]||[0,0];S[k][0]++;if(r>0)S[k][1]++;if(gor(q,m)){n++;net+=(r-q.fee/100)*q.buy}}
  const h=k=>S[k]?`%${Math.round(100*S[k][1]/S[k][0])} (${S[k][0]})`:'-';
  return`<table><tr><th>Sinyal</th><th>AL</th><th>SAT</th></tr>${[1,2,3].map(g=>`<tr><td>${SV[g]}</td><td>${h(g+'_1')}</td><td>${h(g+'_-1')}</td></tr>`).join('')}</table>Görünen ${n} sinyal, ${q.ileri} mum sonra çıkış, komisyon dahil net <b>${net.toFixed(2)} USDT</b>`}
@@ -71,12 +85,14 @@ try{G=LightweightCharts.createChart($('g'),opt);Q=LightweightCharts.createChart(
  var bant=[['bUst','#ef5350'],[null,'#888'],['bAlt','#26a69a']].map(([id,color])=>[id,hab.createPriceLine({price:50,color,lineWidth:1})]);
  let kilit=false;for(const[x,y]of[[G,Q],[Q,G]])x.timeScale().subscribeVisibleLogicalRangeChange(v=>{if(v&&!kilit){kilit=true;y.timeScale().setVisibleLogicalRange(v);kilit=false}})}catch(e){}
 async function ciz(){const me=++seq,s=$('sym').value.trim().toUpperCase(),tf=$('tf').value;
- try{const d=await veri(s,tf);if(me!==seq)return;const q=ayar(),a=analiz(d,q,true),son1=d.length-1,x=d[son1].c;
+ try{const d=await veri(s,tf);if(me!==seq)return;const q=ayar(),a=hesap(d,q,true),son1=d.length-1,x=d[son1].c;
   const m=a.M.find(m=>m.i==son1),hz=a.H.find(m=>m.i==son1),last=[...a.M].reverse().find(m=>m.kapali&&gor(q,m));
   const durum=m&&gor(q,m)?(m.kapali?ad(m.y)+' sinyali':ad(m.y)+'? (mum kapanmadı)'):hz?'Hazırlan: '+ad(hz.y):'Bekle';
-  $('d').innerHTML=`<b>${s} ${f(x)}</b> · <b style="color:${(m&&!m.kapali)||(hz&&!m)?'#f5b700':'inherit'}">${durum}</b>`+(last?`<br>Son sinyal: ${ad(last.y)} ${SV[last.g]}, ${f(d[last.i].c)}, ${new Date(d[last.i].end).toLocaleString('tr-TR')}`:'')+(cs?'':'<br>Grafik yüklenemedi.');
+  const p=a.poz,poz=p?`<br>Açık ${ad(p.y)}: giriş ${f(p.e)}, kâr al ${f(p.tp)}, zarar kes ${f(p.sl)}`:'';
+  $('d').innerHTML=`<b>${s} ${f(x)}</b> · <b style="color:${(m&&!m.kapali)||(hz&&!m)?'#f5b700':'inherit'}">${durum}</b>`+poz+(last?`<br>Son sinyal: ${ad(last.y)} ${last.k?"kırılım":SV[last.g]}, ${f(d[last.i].c)}, ${new Date(d[last.i].end).toLocaleString('tr-TR')}`:'')+(cs?'':'<br>Grafik yüklenemedi.');
   $('tb').innerHTML=q.tabAc?tablo(d,a,q,d[300]?.t||0):'';
-  if(!cs)return;const hz_=new Map(a.H.map(m=>[m.i,m])),pr=x<1?5:x<10?4:2,z=d.map(v=>T(v.t)),seri=v=>v.map((y,i)=>({time:z[i],value:y}));
+  if(!cs)return;(window.cz||[]).forEach(l=>cs.removePriceLine(l));window.cz=p?[[p.e,'#888','Giriş'],[p.tp,'#26a69a','Kâr al'],[p.sl,'#ef5350','Zarar kes']].map(([price,color,title])=>cs.createPriceLine({price,color,title})):[];
+  const hz_=new Map(a.H.map(m=>[m.i,m])),pr=x<1?5:x<10?4:2,z=d.map(v=>T(v.t)),seri=v=>v.map((y,i)=>({time:z[i],value:y}));
   cs.applyOptions({priceFormat:{type:'price',precision:pr,minMove:10**-pr}});
   cs.setData(d.map((v,i)=>({time:z[i],open:v.o,high:v.h,low:v.l,close:v.c,...(hz_.has(i)||a.M.some(m=>m.i==i&&!m.kapali)?{color:'#f5b700',wickColor:'#f5b700',borderColor:'#f5b700'}:{})})));
   hab.setData(q.mumAc?a.mum.map((v,i)=>({time:z[i],...v})):z.map(time=>({time})));
@@ -95,9 +111,9 @@ $('al').onclick=e=>{if(e.target.dataset.i){A.splice(+e.target.dataset.i,1);save(
 $('ekle').onclick=async()=>{const p=+$('af').value,s=$('sym').value.trim().toUpperCase();if(!p)return;try{const c=(await veri(s,'1m','&limit=1'))[0].c;A.push({s,p,up:p>c});save();liste()}catch(e){uyar('Alarm kurulamadı')}};
 async function tara(){const tf=$('tf').value,q=ayar();
  for(const s of $('list').value.toUpperCase().split(',').map(x=>x.trim()).filter(Boolean)){if(!$('sa').checked&&!$('ha').checked)break;
-  try{const d=await veri(s,tf),a=analiz(d,q,true),i=d.length-1,say=(k,t,msg)=>{if(seen[s+tf+k]!==t){seen[s+tf+k]=t;save();uyar(msg)}};
+  try{const d=await veri(s,tf),a=hesap(d,q,true),i=d.length-1,say=(k,t,msg)=>{if(seen[s+tf+k]!==t){seen[s+tf+k]=t;save();uyar(msg)}};
    const m=a.M.find(m=>m.kapali&&m.i>=i-1&&gor(q,m)),h=a.H.find(m=>m.i==i);
-   if(m&&$('sa').checked)say('s',d[m.i].t,`${s} ${tf}: ${ad(m.y)} ${SV[m.g]}, fiyat ${f(d[m.i].c)}`);
+   if(m&&$('sa').checked)say('s',d[m.i].t,`${s} ${tf}: ${ad(m.y)} ${m.k?"kırılım":SV[m.g]}, fiyat ${f(d[m.i].c)}`);
    if(h&&$('ha').checked)say('h'+h.y,d[i].t,`${s} ${tf}: SARI, ${ad(h.y)} için hazırlan`)}catch(e){}}
  for(const x of[...A])try{const c=(await veri(x.s,'1m','&limit=1'))[0].c;if(x.up?c>=x.p:c<=x.p){A.splice(A.indexOf(x),1);save();liste();uyar(`${x.s} ${x.p} seviyesine ulaştı`)}}catch(e){}}
 const gun=t=>new Date(t).toLocaleDateString('sv');$('bit').value=gun(Date.now());$('bas').value=gun(Date.now()-30*864e5);
@@ -105,9 +121,9 @@ $('test').onclick=async()=>{const s=$('sym').value.trim().toUpperCase(),tf=$('tf
  if(!(t1>t0)||(t1-t0)/ms>30000){$('ts').textContent='Tarihleri kontrol et veya aralığı kısalt.';return}
  $('test').disabled=true;
  try{let d=[],from=t0-300*ms;while(from<t1){const j=await veri(s,tf,`&startTime=${Math.round(from)}&endTime=${t1}&limit=1000`);if(!j.length)break;d.push(...j);from=j[j.length-1].t+1;$('ts').textContent=d.length+' mum alındı…'}
-  const q=ayar();$('ts').innerHTML=`<b>${s} ${tf}</b>`+tablo(d,analiz(d,q),q,t0)}catch(e){$('ts').textContent='Test yapılamadı.'}
+  const q=ayar();$('ts').innerHTML=`<b>${s} ${tf}</b>`+tablo(d,hesap(d,q),q,t0)}catch(e){$('ts').textContent='Test yapılamadı.'}
  $('test').disabled=false};
-IDS.forEach(i=>$(i).onchange=()=>{save();ciz()});
+IDS.forEach(i=>$(i).onchange=()=>{if(i=='mod')$('tf').value=kmi()?'1h':'15m';save();ciz()});
 $('sifir').onclick=()=>{P.forEach(([i,,v])=>$(i)[tur(i)]=v);save();ciz()};
 liste();ciz();setInterval(ciz,10000);setInterval(tara,20000);tara();
 </script></body></html>
