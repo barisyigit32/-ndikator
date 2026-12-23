@@ -1,0 +1,80 @@
+<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sinyal Grafiği</title>
+<script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
+<style>
+body{margin:0;background:#131722;color:#d1d4dc;font:15px system-ui,sans-serif;color-scheme:dark}
+.bar{display:flex;gap:6px;padding:8px;flex-wrap:wrap}select,input,button{font:inherit;background:#2a2e39;color:inherit;border:1px solid #434651;border-radius:6px;padding:8px}
+input{width:92px}#g{height:52vh}#r{height:18vh}#d,details{padding:8px}summary{padding:6px 0;font-weight:600}label{display:inline-block;margin:4px 8px 4px 0}
+#u{display:none;background:#f5b700;color:#000;padding:12px;font-weight:600}
+</style></head><body>
+<div id="u"></div>
+<div class="bar"><input id="sym" value="BTCUSDT" aria-label="Coin">
+<select id="tf"><option>1m</option><option>5m</option><option selected>15m</option><option>1h</option><option>4h</option></select>
+<select id="mod"><option value="d">Dip / tepe</option><option value="k">Kırılım</option></select></div>
+<div id="g"></div><div id="r"></div><div id="d">Veri alınıyor…</div>
+<details><summary>Ayarlar</summary>
+<label>RSI periyodu <input id="rp" type="number" value="14"></label><label>RSI alt <input id="alt" type="number" value="30"></label><label>RSI üst <input id="ust" type="number" value="70"></label>
+<label>Kırılım mum sayısı <input id="kn" type="number" value="100"></label><label>Zarar kes (ATR) <input id="sl" type="number" step="0.5" value="3"></label><label>Kâr al (ATR) <input id="tp" type="number" step="0.5" value="9"></label>
+<label>En fazla mum <input id="hz" type="number" value="192"></label><label>İşlem USDT <input id="buy" type="number" value="200"></label><label>Komisyon % <input id="fee" type="number" step="0.01" value="0.1"></label></details>
+<details><summary>Alarmlar</summary>
+<button id="ac">Ses ve bildirimi aç</button>
+<p><label><input id="sa" type="checkbox" style="width:auto" checked> Sinyal alarmı</label> <label>Coinler <input id="list" style="width:230px" value="BTCUSDT,DOGEUSDT,XRPUSDT"></label></p>
+<p>Fiyat alarmı (üstteki coin): <input id="af" type="number" step="any" placeholder="Fiyat"> <button id="ekle">Kur</button></p><div id="al"></div></details>
+<script>
+const $=id=>document.getElementById(id),IDS=['sym','tf','mod','rp','alt','ust','kn','sl','tp','hz','buy','fee','sa','list'];
+let A=[],seen={},ses=null,seq=0,lines=[],lastKey='';
+try{const s=JSON.parse(localStorage.getItem('sg')||'{}');IDS.forEach(i=>{if(i in s)$(i)[i=='sa'?'checked':'value']=s[i]});A=s.A||[];seen=s.seen||{}}catch(e){}
+function save(){const s={A,seen};IDS.forEach(i=>s[i]=$(i)[i=='sa'?'checked':'value']);try{localStorage.setItem('sg',JSON.stringify(s))}catch(e){}}
+function uyar(m){$('u').style.display='block';$('u').textContent=m+' (kapatmak için dokun)';navigator.vibrate&&navigator.vibrate([400,150,400]);
+ if(ses){for(let k=0;k<3;k++){const o=ses.createOscillator();o.connect(ses.destination);o.frequency.value=880;o.start(ses.currentTime+k*.5);o.stop(ses.currentTime+k*.5+.3)}}
+ try{if(Notification.permission=='granted')new Notification(m)}catch(e){}}
+$('u').onclick=()=>$('u').style.display='none';
+$('ac').onclick=()=>{ses=new AudioContext();try{Notification.requestPermission()}catch(e){}try{navigator.wakeLock.request('screen').catch(()=>{})}catch(e){}uyar('Alarm sesi açık')};
+function liste(){$('al').innerHTML=A.map((a,i)=>`<p>${a.s} ${a.up?'üstüne çıkarsa':'altına inerse'} ${a.p} <button data-i="${i}">Sil</button></p>`).join('')}
+$('al').onclick=e=>{if(e.target.dataset.i){A.splice(+e.target.dataset.i,1);save();liste()}};
+async function veri(s,tf,n=1000){const r=await fetch(`https://data-api.binance.vision/api/v3/klines?symbol=${s}&interval=${tf}&limit=${n}`);if(!r.ok)throw 0;
+ return (await r.json()).map(k=>({t:k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[5],end:k[6]}))}
+$('ekle').onclick=async()=>{const p=+$('af').value,s=$('sym').value.trim().toUpperCase();if(!p)return;
+ try{const c=(await veri(s,'1m',1))[0].c;A.push({s,p,up:p>c});save();liste()}catch(e){uyar('Alarm kurulamadı: fiyat alınamadı')}};
+function analiz(d){
+ const mod=$('mod').value,n=+$('rp').value||14,lo=+$('alt').value,hi=+$('ust').value,N=+$('kn').value||100,S=+$('sl').value,T=+$('tp').value,H=+$('hz').value,fee=$('fee').value/100;
+ const ema=[],atr=[],rsi=[];let g=0,l=0;
+ d.forEach((x,i)=>{const p=i?d[i-1].c:x.c,tr=Math.max(x.h-x.l,Math.abs(x.h-p),Math.abs(x.l-p));
+  ema[i]=i?ema[i-1]+(x.c-ema[i-1])*2/201:x.c;atr[i]=i?atr[i-1]+(tr-atr[i-1])/14:tr;
+  g+=(Math.max(x.c-p,0)-g)/n;l+=(Math.max(p-x.c,0)-l)/n;rsi[i]=g+l?100*g/(g+l):50});
+ const son=d[d.length-1].end>Date.now()?d.length-2:d.length-1,M=[],R=[];let poz=null;
+ for(let i=Math.max(200,N);i<=son;i++){const x=d[i];
+  if(poz){const y=poz.y;let px=null;
+   if(y>0?x.l<=poz.sl:x.h>=poz.sl)px=poz.sl;else if(y>0?x.h>=poz.tp:x.l<=poz.tp)px=poz.tp;else if(i-poz.i>=H)px=x.c;
+   if(px!==null){R.push(y*(px-poz.e)/poz.e-fee);poz=null}}
+  if(poz)continue;let y=0;
+  if(mod=='d'){if(rsi[i]>lo&&rsi[i-1]<=lo)y=1;else if(rsi[i]<hi&&rsi[i-1]>=hi)y=-1}
+  else{let h=-1e18,m=1e18,v=0;for(let j=i-N;j<i;j++){h=Math.max(h,d[j].h);m=Math.min(m,d[j].l)}for(let j=i-49;j<=i;j++)v+=d[j].v/50;
+   if(x.v>1.5*v){if(x.c>h&&x.c>ema[i])y=1;else if(x.c<m&&x.c<ema[i])y=-1}}
+  if(y){poz={y,i,e:x.c,sl:x.c-y*S*atr[i],tp:x.c+y*T*atr[i]};M.push({i,y})}}
+ const q=rsi[d.length-1];
+ return{ema,rsi,M,R,poz,son,haz:mod=='d'&&!poz?(q<=lo?1:q>=hi?-1:0):0}}
+const opt={autoSize:true,layout:{background:{color:'#131722'},textColor:'#d1d4dc'},grid:{vertLines:{color:'#1f2430'},horzLines:{color:'#1f2430'}},timeScale:{timeVisible:true}};
+let G,cs,es,rs;
+try{G=LightweightCharts.createChart($('g'),opt);cs=G.addCandlestickSeries();es=G.addLineSeries({color:'#f5b700',lineWidth:1});
+ const Q=LightweightCharts.createChart($('r'),opt);rs=Q.addLineSeries({color:'#7e57c2',lineWidth:2});
+ G.timeScale().subscribeVisibleLogicalRangeChange(v=>v&&Q.timeScale().setVisibleLogicalRange(v))}catch(e){}
+const ad=y=>y>0?'AL':'SAT',f=x=>+x.toPrecision(6),T=t=>t/1000-new Date().getTimezoneOffset()*60;
+async function ciz(){const me=++seq,s=$('sym').value.trim().toUpperCase(),tf=$('tf').value;
+ try{const d=await veri(s,tf);if(me!==seq)return;const a=analiz(d),p=a.poz,son=d[d.length-1].c;
+  if(cs){const key=s+tf,pr=son<1?5:son<10?4:2;cs.applyOptions({priceFormat:{type:'price',precision:pr,minMove:10**-pr}});
+   cs.setData(d.map(x=>({time:T(x.t),open:x.o,high:x.h,low:x.l,close:x.c})));
+   es.setData(d.map((x,i)=>({time:T(x.t),value:a.ema[i]})));rs.setData(d.map((x,i)=>({time:T(x.t),value:a.rsi[i]})));
+   cs.setMarkers(a.M.map(m=>({time:T(d[m.i].t),position:m.y>0?'belowBar':'aboveBar',shape:m.y>0?'arrowUp':'arrowDown',color:m.y>0?'#26a69a':'#ef5350',text:ad(m.y)})));
+   lines.forEach(x=>cs.removePriceLine(x));lines=p?[[p.e,'#888','Giriş'],[p.tp,'#26a69a','Kâr al'],[p.sl,'#ef5350','Zarar kes']].map(([price,color,title])=>cs.createPriceLine({price,color,title})):[];
+   if(key!==lastKey){G.timeScale().setVisibleLogicalRange({from:d.length-100,to:d.length+3});lastKey=key}}
+  const buy=+$('buy').value,n=a.R.length;
+  $('d').innerHTML=`<b>${s} ${f(son)}</b><br>${p?`Açık ${ad(p.y)}: giriş ${f(p.e)}, kâr al ${f(p.tp)}, zarar kes ${f(p.sl)}`:a.haz?`<b style="color:#f5b700">Hazırlan: ${ad(a.haz)}</b>`:'Açık sinyal yok'}<br>Geçmiş test: ${n} işlem, ${a.R.filter(r=>r>0).length} kazanç, net ${a.R.reduce((x,r)=>x+r*buy,0).toFixed(2)} USDT`+(cs?'':'<br>Grafik kütüphanesi yüklenemedi.');
+ }catch(e){if(me===seq)$('d').textContent=s+': veri alınamadı. Coin adını ve interneti kontrol et.'}}
+async function tara(){const tf=$('tf').value,mod=$('mod').value;
+ if($('sa').checked)for(const s of $('list').value.toUpperCase().split(',').map(x=>x.trim()).filter(Boolean)){
+  try{const d=await veri(s,tf),a=analiz(d),m=a.M[a.M.length-1],k=s+tf+mod;
+   if(m&&m.i==a.son&&seen[k]!==d[m.i].t){seen[k]=d[m.i].t;save();uyar(`${s} ${tf}: ${ad(m.y)} sinyali, fiyat ${f(d[m.i].c)}`)}}catch(e){}}
+ for(const x of [...A]){try{const c=(await veri(x.s,'1m',1))[0].c;if(x.up?c>=x.p:c<=x.p){A.splice(A.indexOf(x),1);save();liste();uyar(`${x.s} ${x.p} seviyesine ulaştı`)}}catch(e){}}}
+IDS.forEach(i=>$(i).onchange=()=>{if(i=='mod'){const k=$('mod').value=='k';$('sl').value=k?1.5:3;$('tp').value=k?3:9;$('hz').value=k?48:192;$('tf').value=k?'1h':'15m'}save();ciz()});
+liste();ciz();setInterval(ciz,10000);setInterval(tara,20000);tara();
+</script></body></html>
